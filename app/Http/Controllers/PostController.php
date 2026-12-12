@@ -2,83 +2,107 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StorePostRequest;
+use App\Models\Post;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\View\View;
 
 class PostController extends Controller
 {
-    /** GET / y GET /posts — el muro. */
+    /**
+     * GET / y GET /posts — el muro (Guía 03, sección 9.3).
+     */
     public function index(): View
     {
+        // withCount evita el problema N+1 para los conteos.
+        // with('user') carga el autor de cada post de una sola vez (eager loading).
         $posts = Post::with('user')
-            ->withCount(['likes', 'comments'])      // likes_count y comments_count (evita N+1)
-            ->when(auth()->check(), fn ($q) => $q->withExists([
-                'likes as liked_by_me' => fn ($l) => $l->where('users.id', auth()->id()),
-            ]))
+            ->withCount(['likes', 'comments'])
             ->latest()
             ->paginate(10);
 
         return view('posts.index', compact('posts'));
     }
 
-    /** GET /posts/create */
+    /**
+     * GET /posts/create — formulario (Guía 02).
+     */
     public function create(): View
     {
         return view('posts.create');
     }
 
-    /** POST /posts */
+    /**
+     * POST /posts — Guía 07 (StorePostRequest) + Guía 02/08 (imagen).
+     */
     public function store(StorePostRequest $request): RedirectResponse
     {
+        // validated() devuelve SOLO los campos validados.
         $datos = $request->validated();
 
+        // Si subieron imagen, la guardamos y nos quedamos con su ruta.
         if ($request->hasFile('image')) {
             $datos['image'] = $request->file('image')->store('posts', 'public');
         }
 
+        // Creamos el post asociado al usuario logueado.
         // La relación posts() asigna user_id automáticamente.
         $request->user()->posts()->create($datos);
 
-        return redirect()->route('home')->with('status', 'Publicación creada con éxito.');
+        // Patrón PRG: redirigimos con mensaje de éxito.
+        return redirect()->route('posts.index')
+            ->with('status', 'Publicación creada con éxito.');
     }
 
-    /** GET /posts/{post} */
+    /**
+     * GET /posts/{post} — Guía 02.
+     */
     public function show(Post $post): View
     {
-        $post->load(['user', 'comments.user'])->loadCount(['likes', 'comments']);
-        $post->setAttribute('liked_by_me', $post->isLikedBy(auth()->user()));
+        $post->load(['user', 'comments.user'])
+             ->loadCount('likes');
 
-        return view('posts.show', compact('post'));
+        return view('posts.show', ['post' => $post]);
     }
 
-    /** GET /posts/{post}/edit  (middleware: auth + owner) */
+    /**
+     * GET /posts/{post}/edit — Guía 02.
+     * La seguridad (solo el autor) la pone el middleware "owner" (Guía 06).
+     */
     public function edit(Post $post): View
     {
-        return view('posts.edit', compact('post'));
+        return view('posts.edit', ['post' => $post]);
     }
 
-    /** PUT/PATCH /posts/{post}  (middleware: auth + owner) */
-    public function update(UpdatePostRequest $request, Post $post): RedirectResponse
+    /**
+     * PUT/PATCH /posts/{post} — Guía 02 (protegida con "owner").
+     */
+    public function update(Request $request, Post $post): RedirectResponse
     {
-        $datos = $request->validated();
-        unset($datos['remove_image']);
+        $datos = $request->validate([
+            'body' => ['required', 'string', 'max:1000'],
+            'image' => ['nullable', 'image', 'max:2048'],
+        ]);
 
+        // Reemplazar imagen: borramos la anterior si llega una nueva.
         if ($request->hasFile('image')) {
-            // Reemplazar: borramos la anterior del disco.
             if ($post->image) {
                 Storage::disk('public')->delete($post->image);
             }
             $datos['image'] = $request->file('image')->store('posts', 'public');
-        } elseif ($request->boolean('remove_image') && $post->image) {
-            Storage::disk('public')->delete($post->image);
-            $datos['image'] = null;
         }
 
         $post->update($datos);
 
-        return redirect()->route('posts.show', $post)->with('status', 'Publicación actualizada.');
+        return redirect()->route('posts.show', $post)
+            ->with('status', 'Publicación actualizada.');
     }
 
-    /** DELETE /posts/{post}  (middleware: auth + owner) */
+    /**
+     * DELETE /posts/{post} — Guía 02/08 (protegida con "owner").
+     */
     public function destroy(Post $post): RedirectResponse
     {
         if ($post->image) {
@@ -87,17 +111,21 @@ class PostController extends Controller
 
         $post->delete();
 
-        return redirect()->route('home')->with('status', 'Publicación eliminada.');
+        return redirect()->route('posts.index')
+            ->with('status', 'Publicación eliminada.');
     }
 
-    /** GET /posts/{post}/image/download — fuerza la descarga de la imagen. */
-    public function downloadImage(Post $post): StreamedResponse
+    /**
+     * GET /posts/{post}/image/download — Guía 08: descargarImagenPost().
+     */
+    public function downloadImage(Post $post)
     {
-        abort_unless($post->image && Storage::disk('public')->exists($post->image), 404, 'Este post no tiene imagen.');
+        // Si el post no tiene imagen, devolvemos 404.
+        abort_unless($post->image, 404, 'Este post no tiene imagen.');
 
-        $extension = pathinfo($post->image, PATHINFO_EXTENSION) ?: 'jpg';
-
-        return Storage::disk('public')->download($post->image, 'minired-post-' . $post->id . '.' . $extension);
+        return Storage::disk('public')->download(
+            $post->image,
+            'minired-post-' . $post->id . '.jpg'
+        );
     }
 }
-
