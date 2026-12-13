@@ -68,3 +68,20 @@ Route::get('/posts/{post}', [PostController::class, 'show'])->name('posts.show')
 Route::get('/posts/{post}/image/download', [PostController::class, 'downloadImage'])
     ->name('posts.image.download')->whereNumber('post');
 Route::get('/users/{user}', [ProfileController::class, 'show'])->name('profiles.show')->whereNumber('user');
+
+// ---------------- SPA de Vue (Unidad IV) ----------------
+Route::get('/app/{any?}', function (\Illuminate\Http\Request $request) {
+    return view('spa', [
+        'user' => ['data' => (new \App\Http\Resources\UserResource($request->user()))->resolve()],
+    ]);
+})->where('any', '.*')->middleware('auth')->name('spa');
+
+// ---------------- API JSON para la SPA (misma sesión del login) ----------------
+Route::prefix('api')->middleware('auth')->controller(\App\Http\Controllers\Api\SpaController::class)->group(function () {
+    Route::get('/feed', 'feed');
+    Route::get('/posts/{post}', 'show');
+    Route::post('/posts', 'store')->middleware('throttle:30,1');
+    Route::post('/posts/{post}/like', 'like');
+    Route::post('/posts/{post}/comments', 'comment');
+    Route::get('/users/{user}', 'profile');
+});
