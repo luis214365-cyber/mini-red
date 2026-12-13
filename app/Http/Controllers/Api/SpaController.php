@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Events\CommentCreated;
+use App\Events\PostCreated;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StorePostRequest;
 use App\Http\Resources\CommentResource;
@@ -53,6 +55,9 @@ class SpaController extends Controller
 
         $post = $request->user()->posts()->create($data);
 
+        // Avisa a todos. Si Reverb está apagado, el post se guarda igual.
+        rescue(fn () => PostCreated::dispatch($post));
+
         return $this->onePost($request, $post->id)->response()->setStatusCode(201);
     }
 
@@ -70,6 +75,8 @@ class SpaController extends Controller
         $data = $request->validate(['body' => 'required|string|max:300']);
 
         $comment = $post->comments()->create($data + ['user_id' => $request->user()->id]);
+
+        rescue(fn () => CommentCreated::dispatch($comment));
 
         return new CommentResource($comment->load('user'));
     }
