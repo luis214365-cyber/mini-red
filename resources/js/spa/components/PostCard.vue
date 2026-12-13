@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import UserAvatar from './UserAvatar.vue'
 import LikeButton from './LikeButton.vue'
 
@@ -13,11 +14,13 @@ const fecha = computed(() =>
 </script>
 
 <template>
-  <article class="border-b border-slate-200 bg-white px-4 py-4">
+  <article class="border-b border-slate-200 px-4 py-4">
     <header class="flex items-center gap-3">
       <UserAvatar :name="post.author?.name" :src="post.author?.avatar_url" :size="42" />
       <div>
-        <p class="font-semibold">{{ post.author?.name }}</p>
+        <RouterLink :to="`/users/${post.author.id}`" class="font-semibold hover:underline">
+          {{ post.author.name }}
+        </RouterLink>
         <p class="text-sm text-slate-500">{{ fecha }}</p>
       </div>
     </header>
@@ -28,7 +31,9 @@ const fecha = computed(() =>
 
     <footer class="mt-2 flex items-center gap-4">
       <LikeButton :liked="post.liked_by_me" :count="post.likes_count" @toggle="emit('like', post)" />
-      <span class="text-sm text-slate-500">{{ post.comments_count }} comentarios</span>
+      <RouterLink :to="`/posts/${post.id}`" class="text-sm text-slate-500 hover:underline">
+        {{ post.comments_count }} comentarios
+      </RouterLink>
     </footer>
   </article>
 </template>
